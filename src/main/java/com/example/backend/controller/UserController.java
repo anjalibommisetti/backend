@@ -25,21 +25,46 @@ public class UserController {
     public ResponseEntity<Map<String, Object>> register(@RequestBody User user) {
         Map<String, Object> response = new HashMap<>();
 
-        if (userRepository.existsByEmail(user.getEmail())) {
+        try {
+            if (user == null) {
+                response.put("success", false);
+                response.put("message", "Validation Error: Registration payload cannot be null.");
+                return ResponseEntity.badRequest().body(response);
+            }
+
+            if (user.getEmail() == null || user.getEmail().trim().isEmpty()) {
+                response.put("success", false);
+                response.put("message", "Validation Error: Email address is required.");
+                return ResponseEntity.badRequest().body(response);
+            }
+
+            if (user.getPassword() == null || user.getPassword().trim().isEmpty()) {
+                response.put("success", false);
+                response.put("message", "Validation Error: Password is required.");
+                return ResponseEntity.badRequest().body(response);
+            }
+
+            if (userRepository.existsByEmail(user.getEmail())) {
+                response.put("success", false);
+                response.put("message", "Registration Failed: Email '" + user.getEmail() + "' is already registered. Please login instead.");
+                return ResponseEntity.badRequest().body(response);
+            }
+
+            user.setPassword(passwordEncoder.encode(user.getPassword()));
+            User saved = userRepository.save(user);
+
+            response.put("success", true);
+            response.put("message", "Registration successful!");
+            response.put("userId", saved.getId());
+            response.put("name", saved.getName());
+            response.put("email", saved.getEmail());
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
             response.put("success", false);
-            response.put("message", "Email already registered. Please login.");
-            return ResponseEntity.badRequest().body(response);
+            response.put("message", "Database/Server Error during registration: " + (e.getMessage() != null ? e.getMessage() : e.toString()));
+            response.put("exception", e.getClass().getName());
+            return ResponseEntity.internalServerError().body(response);
         }
-
-        user.setPassword(passwordEncoder.encode(user.getPassword()));
-        User saved = userRepository.save(user);
-
-        response.put("success", true);
-        response.put("message", "Registration successful!");
-        response.put("userId", saved.getId());
-        response.put("name", saved.getName());
-        response.put("email", saved.getEmail());
-        return ResponseEntity.ok(response);
     }
 
     // POST /api/auth/login
@@ -47,31 +72,56 @@ public class UserController {
     public ResponseEntity<Map<String, Object>> login(@RequestBody Map<String, String> credentials) {
         Map<String, Object> response = new HashMap<>();
 
-        String email = credentials.get("email");
-        String rawPassword = credentials.get("password");
+        try {
+            if (credentials == null) {
+                response.put("success", false);
+                response.put("message", "Validation Error: Login credentials body cannot be null.");
+                return ResponseEntity.badRequest().body(response);
+            }
 
-        Optional<User> userOpt = userRepository.findByEmail(email);
+            String email = credentials.get("email");
+            String rawPassword = credentials.get("password");
 
-        if (userOpt.isEmpty()) {
+            if (email == null || email.trim().isEmpty()) {
+                response.put("success", false);
+                response.put("message", "Validation Error: Email address is required.");
+                return ResponseEntity.badRequest().body(response);
+            }
+
+            if (rawPassword == null || rawPassword.trim().isEmpty()) {
+                response.put("success", false);
+                response.put("message", "Validation Error: Password is required.");
+                return ResponseEntity.badRequest().body(response);
+            }
+
+            Optional<User> userOpt = userRepository.findByEmail(email);
+
+            if (userOpt.isEmpty()) {
+                response.put("success", false);
+                response.put("message", "Authentication Failed: No registered account found with email '" + email + "'.");
+                return ResponseEntity.status(401).body(response);
+            }
+
+            User user = userOpt.get();
+
+            if (!passwordEncoder.matches(rawPassword, user.getPassword())) {
+                response.put("success", false);
+                response.put("message", "Authentication Failed: Incorrect password provided for email '" + email + "'.");
+                return ResponseEntity.status(401).body(response);
+            }
+
+            response.put("success", true);
+            response.put("message", "Login successful!");
+            response.put("userId", user.getId());
+            response.put("name", user.getName());
+            response.put("email", user.getEmail());
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
             response.put("success", false);
-            response.put("message", "No account found with this email.");
-            return ResponseEntity.status(401).body(response);
+            response.put("message", "Database/Server Error during login: " + (e.getMessage() != null ? e.getMessage() : e.toString()));
+            response.put("exception", e.getClass().getName());
+            return ResponseEntity.internalServerError().body(response);
         }
-
-        User user = userOpt.get();
-
-        if (!passwordEncoder.matches(rawPassword, user.getPassword())) {
-            response.put("success", false);
-            response.put("message", "Incorrect password.");
-            return ResponseEntity.status(401).body(response);
-        }
-
-        response.put("success", true);
-        response.put("message", "Login successful!");
-        response.put("userId", user.getId());
-        response.put("name", user.getName());
-        response.put("email", user.getEmail());
-        return ResponseEntity.ok(response);
     }
 
     // GET /api/auth/user/{id}
@@ -79,18 +129,31 @@ public class UserController {
     public ResponseEntity<Map<String, Object>> getUser(@PathVariable Long id) {
         Map<String, Object> response = new HashMap<>();
 
-        Optional<User> userOpt = userRepository.findById(id);
-        if (userOpt.isEmpty()) {
-            response.put("success", false);
-            response.put("message", "User not found.");
-            return ResponseEntity.status(404).body(response);
-        }
+        try {
+            if (id == null) {
+                response.put("success", false);
+                response.put("message", "Validation Error: User ID parameter is required.");
+                return ResponseEntity.badRequest().body(response);
+            }
 
-        User user = userOpt.get();
-        response.put("success", true);
-        response.put("userId", user.getId());
-        response.put("name", user.getName());
-        response.put("email", user.getEmail());
-        return ResponseEntity.ok(response);
+            Optional<User> userOpt = userRepository.findById(id);
+            if (userOpt.isEmpty()) {
+                response.put("success", false);
+                response.put("message", "Resource Not Found: No user exists with ID " + id + ".");
+                return ResponseEntity.status(404).body(response);
+            }
+
+            User user = userOpt.get();
+            response.put("success", true);
+            response.put("userId", user.getId());
+            response.put("name", user.getName());
+            response.put("email", user.getEmail());
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
+            response.put("success", false);
+            response.put("message", "Database/Server Error fetching user profile: " + (e.getMessage() != null ? e.getMessage() : e.toString()));
+            response.put("exception", e.getClass().getName());
+            return ResponseEntity.internalServerError().body(response);
+        }
     }
-}
+}
